@@ -1,31 +1,30 @@
-name: Build APK
-on:
-  push:
-  workflow_dispatch:
+name: Build dev.apk
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip project if present
-        run: |
-          if [ -f AppStore-project.zip ]; then unzip -oq AppStore-project.zip; fi
-      - name: Show files
-        run: find . -not -path './.git/*' -not -path './.github/*' | head -60
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: 8.7
-      - name: Build debug APK
+        with: {distribution: temurin, java-version: 17}
+      - run: npm install
+      - run: cp node_modules/@capacitor/core/dist/capacitor.js www/capacitor.js || echo "capacitor.js missing"
+      - run: npx cap add android
+      - run: npx cap sync android
+      - name: Add native Claude windows
         run: |
-          F=$(find . \( -name settings.gradle.kts -o -name settings.gradle \) -not -path './.git/*' | head -n1)
-          if [ -z "$F" ]; then echo "settings.gradle.kts NOT FOUND - project files were not uploaded"; exit 1; fi
-          cd "$(dirname "$F")"
-          gradle assembleDebug --no-daemon
+          D=android/app/src/main/java/com/dev/manager
+          mkdir -p $D && cp native/*.java $D/
+          sed -i "s/^dependencies {/dependencies {\n    implementation 'androidx.webkit:webkit:1.12.1'/" android/app/build.gradle
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk dev.apk
       - uses: actions/upload-artifact@v4
-        with:
-          name: AppStore-APK
-          path: "**/build/outputs/apk/debug/*.apk"
+        with: {name: dev, path: dev.apk}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "build-${{ github.run_number }}" dev.apk --title "dev build ${{ github.run_number }}" --notes "Built by dev" --latest

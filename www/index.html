@@ -1,0 +1,181 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>dev</title>
+<script src="capacitor.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:#eee;font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 70px}
+.p{padding:14px;display:none}.p.on{display:block}h2{margin:0 0 12px}
+.c{background:#111;border:1px solid #222;border-radius:14px;padding:12px;margin-bottom:10px}
+input,textarea,select{width:100%;background:#0b0b0b;color:#eee;border:1px solid #2a2a2a;border-radius:10px;padding:10px;margin:4px 0 8px;font:inherit}
+button{background:#7c5cff;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600}
+button.g{background:#222}.s{color:#888;font-size:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0a0a0a;border-top:1px solid #222;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border-radius:0;padding:14px 0;color:#888}nav button.on{color:#7c5cff}
+.b{padding:2px 8px;border-radius:99px;font-size:11px;background:#222}.run{background:#7c5cff}.ok{background:#1a7f37}.bad{background:#b3261e}
+.m{white-space:pre-wrap;margin:6px 0}.u{color:#9cf}
+#bld.on{display:flex;flex-direction:column;height:calc(100vh - 70px)}button.d{background:#b3261e}
+label{display:block;margin:10px 0}
+</style></head><body>
+<div class="p on" id="repos"><h2>Repos</h2><input id="q" placeholder="Search" oninput="drawRepos()"><div id="rl"></div></div>
+<div class="p" id="up"><h2>Upload</h2>
+<div class="c"><div class="s" id="tg"></div>
+<input type="file" id="zf" accept=".zip" onchange="loadZip(this.files[0])">
+<div class="s" id="st">Nothing staged</div><textarea id="bt" rows="4" placeholder="BUILD.txt content"></textarea>
+<button onclick="push()">Push to GitHub</button> <button class="g" onclick="clr()">Clear</button><div class="s" id="ul"></div></div></div>
+<div class="p" id="jobs"><h2>Status</h2><div id="jl" class="s">Loading…</div></div>
+<div class="p" id="bld"><div style="display:flex;gap:8px;align-items:center"><b id="al">Claude</b><span class="s" id="iso"></span></div>
+<div style="display:flex;gap:6px"><input id="ur" value="https://claude.ai/new" placeholder="open URL in this window" style="margin:6px 0"><button class="g" onclick="goUrl()">Go</button></div>
+<div class="s" id="dl">Hold the Build button to switch accounts. Downloads go to Upload automatically.</div>
+<div id="cv" style="flex:1;border:1px solid #222;border-radius:12px;margin-top:6px"></div></div>
+<div class="p" id="set"><h2>Login</h2><div class="c">
+<div class="s">GitHub token is locked after the first sign-in.</div><div class="s" id="me"></div></div>
+<h2>App settings</h2><div class="c">
+<label><input type="checkbox" id="ap" style="width:auto" onchange="cfg()"> Auto push (push as soon as a zip loads or Claude returns files)</label>
+<label><input type="checkbox" id="ag" style="width:auto" onchange="cfg()"> Auto-create build workflow + BUILD.txt on upload (skips files that already exist)</label>
+<label><input type="checkbox" id="pub" style="width:auto" onchange="cfg()"> Publish builds to the store (GitHub Release + topic dev-store)</label>
+<div class="s">Target repo</div><select id="tr" onchange="cfg()"></select>
+<div class="s">Branch (blank = default)</div><input id="br" oninput="cfg()">
+<div class="s">BUILD.txt path in repo</div><input id="bp" oninput="cfg()" placeholder="BUILD.txt">
+</div></div>
+<div id="tk" style="display:none;position:fixed;inset:0;z-index:20;background:#000;align-items:center;justify-content:center;padding:24px"><div class="c" style="width:100%;max-width:420px">
+<h2>Connect GitHub</h2><div class="s">Paste a token with repo, workflow and delete_repo scopes. It is saved on this device and cannot be changed later.</div>
+<input id="tt" type="password" placeholder="ghp_..."><button onclick="saveTok()">Connect</button><div class="s" id="te"></div></div></div>
+<div id="am" onclick="closeA()" style="display:none;position:fixed;inset:0;z-index:9;background:#000b"><div style="position:absolute;bottom:90px;left:0;right:0;display:flex;gap:10px;justify-content:center">
+<button onclick="event.stopPropagation();pickA(1)">Account 1</button><button onclick="event.stopPropagation();pickA(2)">Account 2</button><button onclick="event.stopPropagation();pickA(3)">Account 3</button></div></div>
+<nav><button class="on" data-t="repos">Repos</button><button data-t="up">Upload</button><button data-t="jobs">Status</button><button data-t="bld">Build</button><button data-t="set">Login</button></nav>
+<script>
+const $=i=>document.getElementById(i),L=localStorage;let repos=[],files={},hist=[],runs=[];
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+function show(t){document.querySelectorAll('.p').forEach(p=>p.classList.toggle('on',p.id==t));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));if(t=='bld'){if(!menuOpen)setTimeout(()=>showClaude(),60)}else hideClaude()}
+
+$('ap').checked=L.ap=='1';$('ag').checked=L.ag!='0';$('br').value=L.br||'';$('bp').value=L.bp||'BUILD.txt';$('pub').checked=L.pub!='0';
+function cfg(){L.ap=$('ap').checked?'1':'0';L.ag=$('ag').checked?'1':'0';L.tr=$('tr').value;L.br=$('br').value;L.bp=$('bp').value||'BUILD.txt';L.pub=$('pub').checked?'1':'0';tgt()}
+function tgt(){$('tg').textContent='Target: '+(L.tr||'none (set in Login > App settings)')+' · auto push '+(L.ap=='1'?'ON':'off')}
+
+async function gh(p,o={}){const r=await fetch(p.startsWith('http')?p:'https://api.github.com'+p,{...o,headers:{Authorization:'Bearer '+L.gt,Accept:'application/vnd.github+json','Content-Type':'application/json'}});if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,150));return r.status==204?{}:r.json()}
+function showTok(m){$('tk').style.display='flex';$('te').textContent=m||''}
+async function saveTok(){const t=$('tt').value.trim();if(!t)return;$('te').textContent='Checking...';
+try{const r=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+t}});if(!r.ok)throw new Error(r.status==401?'Token rejected':'GitHub error '+r.status);L.gt=t;$('tt').value='';$('tk').style.display='none';init()}catch(e){$('te').textContent=e.message}}
+async function init(){if(!L.gt){showTok('');return}try{const u=await gh('/user');$('me').textContent='GitHub: '+u.login;
+repos=[];for(let p=1;p<20;p++){const r=await gh('/user/repos?per_page=100&sort=pushed&page='+p+'&affiliation=owner,collaborator,organization_member');repos.push(...r);if(r.length<100)break}
+drawRepos();$('tr').innerHTML=repos.map(r=>`<option>${r.full_name}</option>`).join('');if(L.tr)$('tr').value=L.tr;cfg();pollJobs()}catch(e){if(/^401/.test(e.message)){delete L.gt;showTok('Saved token was rejected. Enter a new one.')}else{$('me').textContent=e.message;show('set')}}}
+function drawRepos(){const q=$('q').value.toLowerCase();$('rl').innerHTML=repos.filter(r=>r.full_name.toLowerCase().includes(q)).map(r=>`<div class="c"><b>${r.full_name}</b> ${r.private?'<span class="b">private</span>':''}<div class="s">${r.description||''}</div><div class="s">${r.language||''} · pushed ${new Date(r.pushed_at).toLocaleDateString()}</div><button class="g" onclick="pick('${r.full_name}')">Upload here</button> <button class="g" onclick="store('${r.full_name}')">${(r.topics||[]).includes('dev-store')?'In store ✓':'Publish to store'}</button> <button class="d" onclick="del('${r.full_name}')">Delete</button></div>`).join('')}
+function pick(n){$('tr').value=n;cfg();show('up')}
+function stage(path,content,bin){files[path]={content,bin};draw()}
+function draw(){const k=Object.keys(files);$('st').textContent=k.length?k.length+' file(s) staged: '+k.slice(0,8).join(', ')+(k.length>8?'…':''):'Nothing staged';if(files[$('bp').value]&&!files[$('bp').value].bin)$('bt').value=files[$('bp').value].content}
+function clr(){files={};$('bt').value='';draw()}
+async function loadZip(f){if(!f)return;const z=await JSZip.loadAsync(f);const n=Object.keys(z.files).filter(x=>!z.files[x].dir&&!x.startsWith('__MACOSX'));
+const top=n[0].split('/')[0],strip=n.every(x=>x.startsWith(top+'/'))&&n.length>1;
+for(const x of n){stage(strip?x.slice(top.length+1):x,await z.files[x].async('base64'),true)}
+qpush()}
+
+const HEAD=`name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project if present
+        run: |
+          for z in *.zip; do [ -f "$z" ] && unzip -oq "$z"; done; true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+`;
+const TAIL=`      - uses: actions/upload-artifact@v4
+        with:
+          name: APK
+          path: "**/build/outputs/apk/debug/*.apk"
+`;
+const WF_CAP=HEAD+`      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        run: |
+          C=$(find . -name 'capacitor.config.*' -not -path '*/node_modules/*' -not -path './.git/*' | head -n1)
+          cd "$(dirname "$C")"
+          npm install
+          [ -d android ] || npx cap add android
+          npx cap sync android
+          cd android
+          gradle assembleDebug --no-daemon
+`+TAIL;
+const WF_GRD=HEAD+`      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+      - name: Build debug APK
+        run: |
+          F=$(find . \\( -name settings.gradle.kts -o -name settings.gradle \\) -not -path './.git/*' | head -n1)
+          [ -z "$F" ] && echo "No Gradle project found" && exit 1
+          cd "$(dirname "$F")"
+          gradle assembleDebug --no-daemon
+`+TAIL;
+const REL=`      - name: Publish release
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: |
+          N=$(basename "$GITHUB_REPOSITORY")
+          A=$(find . -path '*outputs/apk/debug/*.apk' | head -n1)
+          cp "$A" "$N.apk"
+          gh release create "build-\${{ github.run_number }}" "$N.apk" --title "$N build \${{ github.run_number }}" --notes "Built by dev" --latest
+`;
+async function has(repo,br,p){try{await gh(`/repos/${repo}/contents/${p}?ref=${br}`);return true}catch(e){return false}}
+async function autoBuild(repo,br){if(L.ag=='0')return;const k=Object.keys(files);
+const cap=k.some(x=>/(^|\/)capacitor\.config\.(json|ts|js)$/.test(x)),grd=k.some(x=>/(^|\/)settings\.gradle(\.kts)?$/.test(x));
+if(!cap&&!grd)return;const kind=cap?'Capacitor':'Gradle';
+if(!k.some(x=>x.startsWith('.github/workflows/'))&&!(await has(repo,br,'.github/workflows/build.yml')))files['.github/workflows/build.yml']={content:(cap?WF_CAP:WF_GRD)+(L.pub!='0'?REL:''),bin:false};
+if(files['.github/workflows/build.yml']&&L.pub!='0'){try{await setTopic(repo,true)}catch(e){}}
+const bp=$('bp').value||'BUILD.txt';
+if(!files[bp]&&!(await has(repo,br,bp)))files[bp]={content:`Build instructions (auto-generated by dev)\n\nProject type: ${kind}\nWorkflow: .github/workflows/build.yml\n\n1. Push to the repo (every push triggers the build).\n2. Open Actions > Build APK and wait for it to finish.\n3. Download the APK artifact and install it.\n\nLocal build:\n`+(cap?'npm install; npx cap add android; npx cap sync android; cd android; gradle assembleDebug':'gradle assembleDebug')+`\n`,bin:false};
+draw()}
+async function push(){const repo=$('tr').value;if(!repo){$('ul').textContent='Pick a target repo in settings';return}const bt=$('bt').value.trim();if(bt)stage($('bp').value||'BUILD.txt',bt,false);
+try{$('ul').textContent='Pushing…';const info=await gh('/repos/'+repo);const br=$('br').value||info.default_branch;
+await autoBuild(repo,br);const ref=await gh(`/repos/${repo}/git/ref/heads/${br}`);const base=(await gh(`/repos/${repo}/git/commits/${ref.object.sha}`)).tree.sha;const tree=[];
+for(const[p,f]of Object.entries(files)){const b=await gh(`/repos/${repo}/git/blobs`,{method:'POST',body:JSON.stringify({content:f.content,encoding:f.bin?'base64':'utf-8'})});tree.push({path:p,mode:'100644',type:'blob',sha:b.sha})}
+const t=await gh(`/repos/${repo}/git/trees`,{method:'POST',body:JSON.stringify({base_tree:base,tree})});
+const c=await gh(`/repos/${repo}/git/commits`,{method:'POST',body:JSON.stringify({message:'Upload from dev app',tree:t.sha,parents:[ref.object.sha]})});
+await gh(`/repos/${repo}/git/refs/heads/${br}`,{method:'PATCH',body:JSON.stringify({sha:c.sha})});$('ul').textContent='Pushed '+tree.length+' files to '+repo+'@'+br;clr();pollJobs()}catch(e){$('ul').textContent=e.message}}
+const fmt=s=>{s=Math.max(0,s|0);return(s/60|0)+'m '+String(s%60).padStart(2,'0')+'s'};
+async function pollJobs(){try{const top=repos.slice(0,10);const all=await Promise.all(top.map(r=>gh(`/repos/${r.full_name}/actions/runs?per_page=3`).then(d=>d.workflow_runs.map(x=>({...x,repo:r.full_name}))).catch(()=>[])));
+runs=all.flat().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));tick()}catch(e){}}
+function tick(){$('jl').innerHTML=runs.length?runs.map(r=>{const live=r.status!='completed',st=new Date(r.run_started_at||r.created_at),el=live?(Date.now()-st)/1000:(new Date(r.updated_at)-st)/1000;
+return`<div class="c"><b>${r.repo}</b><div class="s">${r.name}</div><span class="b ${live?'run':r.conclusion=='success'?'ok':'bad'}">${live?r.status:r.conclusion}</span> <span class="s">${fmt(el)}</span></div>`}).join(''):'No jobs yet'}
+setInterval(tick,1000);setInterval(()=>L.gt&&pollJobs(),15000);
+const CP=window.Capacitor&&(Capacitor.registerPlugin?Capacitor.registerPlugin('ClaudePlugin'):(Capacitor.Plugins&&Capacitor.Plugins.ClaudePlugin));let acct=+L.acct||1,used=JSON.parse(L.used||'[1]'),menuOpen=false,pt;
+async function showClaude(a){if(!CP){$('cv').textContent='Claude windows work inside the dev APK.';return}
+if(a){acct=a;L.acct=a}if(!used.includes(acct)){used.push(acct);L.used=JSON.stringify(used)}
+$('al').textContent='Claude · Account '+acct;const r=$('cv').getBoundingClientRect();
+try{const x=await CP.show({account:acct,top:r.top,height:r.height});$('iso').textContent=x.isolated===false?'⚠ cookies shared: update Android System WebView':''}catch(e){$('iso').textContent=e.message}}
+async function goUrl(){if(!CP)return;try{await CP.load({account:acct,url:$('ur').value||'https://claude.ai/new'});showClaude()}catch(e){$('iso').textContent=e.message}}
+function hideClaude(){CP&&CP.hide()}
+function menu(){menuOpen=true;show('bld');hideClaude();$('am').style.display='block'}
+function pickA(n){menuOpen=false;$('am').style.display='none';showClaude(n)}
+function closeA(){menuOpen=false;$('am').style.display='none';showClaude()}
+(()=>{const b=document.querySelector('nav [data-t=bld]');let t,f=0;b.addEventListener('touchstart',()=>{f=0;t=setTimeout(()=>{f=1;menu()},500)},{passive:true});
+b.addEventListener('touchmove',()=>clearTimeout(t),{passive:true});b.addEventListener('contextmenu',e=>e.preventDefault());
+b.addEventListener('touchend',e=>{clearTimeout(t);if(f)e.preventDefault()})})();
+function qpush(){if(L.ap!='1')return;clearTimeout(pt);pt=setTimeout(push,2500)}
+async function onDl(d){const n=(d.name||'file').split('/').pop();if(n.startsWith('ERROR:')){$('dl').textContent=n;return}
+$('dl').textContent='Received '+n;const bin=()=>Uint8Array.from(atob(d.b64),c=>c.charCodeAt(0));
+if(/\.zip$/i.test(n)){await loadZip(new Blob([bin()]));return}
+if(/^build.*\.txt$/i.test(n))stage($('bp').value||'BUILD.txt',new TextDecoder().decode(bin()),false);
+else if(/\.ya?ml$/i.test(n))stage('.github/workflows/'+n,new TextDecoder().decode(bin()),false);
+else stage(n,d.b64,true);qpush()}
+CP&&CP.addListener('download',onDl);CP&&CP.warm({accounts:used});
+async function del(n){if(!confirm('Delete this repository permanently? This cannot be undone.'))return;
+try{await gh('/repos/'+n,{method:'DELETE'});repos=repos.filter(r=>r.full_name!=n);[...$('tr').options].forEach(o=>{if(o.value==n)o.remove()});drawRepos()}catch(e){alert(e.message+(/403|404/.test(e.message)?' Token needs the delete_repo scope.':''))}}
+async function setTopic(n,on){const s=new Set((await gh(`/repos/${n}/topics`)).names||[]);on?s.add('dev-store'):s.delete('dev-store');
+await gh(`/repos/${n}/topics`,{method:'PUT',body:JSON.stringify({names:[...s]})});const r=repos.find(x=>x.full_name==n);if(r)r.topics=[...s]}
+async function store(n){const r=repos.find(x=>x.full_name==n);try{await setTopic(n,!(r.topics||[]).includes('dev-store'));drawRepos()}catch(e){alert(e.message)}}
+tgt();init();
+</script></body></html>
