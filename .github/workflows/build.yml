@@ -12,7 +12,6 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
       - run: npm install
-      - run: cp node_modules/@capacitor/core/dist/capacitor.js www/capacitor.js || echo "capacitor.js missing"
       - run: npx cap add android
       - run: npx cap sync android
       - name: Add native Claude windows

@@ -1,7 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>dev</title>
-<script src="capacitor.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#000;color:#eee;font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 70px}
@@ -34,7 +33,7 @@ label{display:block;margin:10px 0}
 <label><input type="checkbox" id="ap" style="width:auto" onchange="cfg()"> Auto push (push as soon as a zip loads or Claude returns files)</label>
 <label><input type="checkbox" id="ag" style="width:auto" onchange="cfg()"> Auto-create build workflow + BUILD.txt on upload (skips files that already exist)</label>
 <label><input type="checkbox" id="pub" style="width:auto" onchange="cfg()"> Publish builds to the store (GitHub Release + topic dev-store)</label>
-<div class="s">Target repo</div><select id="tr" onchange="cfg()"></select>
+<div class="s">Target repo</div><select id="tr" onchange="trChange()"></select>
 <div class="s">Branch (blank = default)</div><input id="br" oninput="cfg()">
 <div class="s">BUILD.txt path in repo</div><input id="bp" oninput="cfg()" placeholder="BUILD.txt">
 </div></div>
@@ -50,7 +49,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.
 function show(t){document.querySelectorAll('.p').forEach(p=>p.classList.toggle('on',p.id==t));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));if(t=='bld'){if(!menuOpen)setTimeout(()=>showClaude(),60)}else hideClaude()}
 
 $('ap').checked=L.ap=='1';$('ag').checked=L.ag!='0';$('br').value=L.br||'';$('bp').value=L.bp||'BUILD.txt';$('pub').checked=L.pub!='0';
-function cfg(){L.ap=$('ap').checked?'1':'0';L.ag=$('ag').checked?'1':'0';L.tr=$('tr').value;L.br=$('br').value;L.bp=$('bp').value||'BUILD.txt';L.pub=$('pub').checked?'1':'0';tgt()}
+function cfg(){L.ap=$('ap').checked?'1':'0';L.ag=$('ag').checked?'1':'0';if($('tr').value!='__new__')L.tr=$('tr').value;L.br=$('br').value;L.bp=$('bp').value||'BUILD.txt';L.pub=$('pub').checked?'1':'0';tgt()}
 function tgt(){$('tg').textContent='Target: '+(L.tr||'none (set in Login > App settings)')+' · auto push '+(L.ap=='1'?'ON':'off')}
 
 async function gh(p,o={}){const r=await fetch(p.startsWith('http')?p:'https://api.github.com'+p,{...o,headers:{Authorization:'Bearer '+L.gt,Accept:'application/vnd.github+json','Content-Type':'application/json'}});if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,150));return r.status==204?{}:r.json()}
@@ -59,7 +58,7 @@ async function saveTok(){const t=$('tt').value.trim();if(!t)return;$('te').textC
 try{const r=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+t}});if(!r.ok)throw new Error(r.status==401?'Token rejected':'GitHub error '+r.status);L.gt=t;$('tt').value='';$('tk').style.display='none';init()}catch(e){$('te').textContent=e.message}}
 async function init(){if(!L.gt){showTok('');return}try{const u=await gh('/user');$('me').textContent='GitHub: '+u.login;
 repos=[];for(let p=1;p<20;p++){const r=await gh('/user/repos?per_page=100&sort=pushed&page='+p+'&affiliation=owner,collaborator,organization_member');repos.push(...r);if(r.length<100)break}
-drawRepos();$('tr').innerHTML=repos.map(r=>`<option>${r.full_name}</option>`).join('');if(L.tr)$('tr').value=L.tr;cfg();pollJobs()}catch(e){if(/^401/.test(e.message)){delete L.gt;showTok('Saved token was rejected. Enter a new one.')}else{$('me').textContent=e.message;show('set')}}}
+drawRepos();fillTr(L.tr&&L.tr!='__new__'?L.tr:(repos[0]?repos[0].full_name:''));pollJobs()}catch(e){if(/^401/.test(e.message)){delete L.gt;showTok('Saved token was rejected. Enter a new one.')}else{$('me').textContent=e.message;show('set')}}}
 function drawRepos(){const q=$('q').value.toLowerCase();$('rl').innerHTML=repos.filter(r=>r.full_name.toLowerCase().includes(q)).map(r=>`<div class="c"><b>${r.full_name}</b> ${r.private?'<span class="b">private</span>':''}<div class="s">${r.description||''}</div><div class="s">${r.language||''} · pushed ${new Date(r.pushed_at).toLocaleDateString()}</div><button class="g" onclick="pick('${r.full_name}')">Upload here</button> <button class="g" onclick="store('${r.full_name}')">${(r.topics||[]).includes('dev-store')?'In store ✓':'Publish to store'}</button> <button class="d" onclick="del('${r.full_name}')">Delete</button></div>`).join('')}
 function pick(n){$('tr').value=n;cfg();show('up')}
 function stage(path,content,bin){files[path]={content,bin};draw()}
@@ -151,13 +150,13 @@ runs=all.flat().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));tick(
 function tick(){$('jl').innerHTML=runs.length?runs.map(r=>{const live=r.status!='completed',st=new Date(r.run_started_at||r.created_at),el=live?(Date.now()-st)/1000:(new Date(r.updated_at)-st)/1000;
 return`<div class="c"><b>${r.repo}</b><div class="s">${r.name}</div><span class="b ${live?'run':r.conclusion=='success'?'ok':'bad'}">${live?r.status:r.conclusion}</span> <span class="s">${fmt(el)}</span></div>`}).join(''):'No jobs yet'}
 setInterval(tick,1000);setInterval(()=>L.gt&&pollJobs(),15000);
-const CP=window.Capacitor&&(Capacitor.registerPlugin?Capacitor.registerPlugin('ClaudePlugin'):(Capacitor.Plugins&&Capacitor.Plugins.ClaudePlugin));let acct=+L.acct||1,used=JSON.parse(L.used||'[1]'),menuOpen=false,pt;
-async function showClaude(a){if(!CP){$('cv').textContent='Claude windows work inside the dev APK.';return}
+const NA=window.AndroidClaude;let acct=+L.acct||1,used=JSON.parse(L.used||'[1]'),menuOpen=false,pt;
+function showClaude(a){if(!NA){$('cv').textContent='This build has no native Claude windows. Rebuild from the latest zip and check the Actions run for errors.';return}
 if(a){acct=a;L.acct=a}if(!used.includes(acct)){used.push(acct);L.used=JSON.stringify(used)}
 $('al').textContent='Claude · Account '+acct;const r=$('cv').getBoundingClientRect();
-try{const x=await CP.show({account:acct,top:r.top,height:r.height});$('iso').textContent=x.isolated===false?'⚠ cookies shared: update Android System WebView':''}catch(e){$('iso').textContent=e.message}}
-async function goUrl(){if(!CP)return;try{await CP.load({account:acct,url:$('ur').value||'https://claude.ai/new'});showClaude()}catch(e){$('iso').textContent=e.message}}
-function hideClaude(){CP&&CP.hide()}
+try{$('iso').textContent=NA.show(acct,r.top,r.height)=='0'?'⚠ cookies shared: update Android System WebView':''}catch(e){$('iso').textContent=e.message}}
+function goUrl(){if(!NA)return;try{NA.load(acct,$('ur').value||'https://claude.ai/new');showClaude()}catch(e){$('iso').textContent=e.message}}
+function hideClaude(){NA&&NA.hide()}
 function menu(){menuOpen=true;show('bld');hideClaude();$('am').style.display='block'}
 function pickA(n){menuOpen=false;$('am').style.display='none';showClaude(n)}
 function closeA(){menuOpen=false;$('am').style.display='none';showClaude()}
@@ -171,7 +170,11 @@ if(/\.zip$/i.test(n)){await loadZip(new Blob([bin()]));return}
 if(/^build.*\.txt$/i.test(n))stage($('bp').value||'BUILD.txt',new TextDecoder().decode(bin()),false);
 else if(/\.ya?ml$/i.test(n))stage('.github/workflows/'+n,new TextDecoder().decode(bin()),false);
 else stage(n,d.b64,true);qpush()}
-CP&&CP.addListener('download',onDl);CP&&CP.warm({accounts:used});
+window.__dl=()=>{let x;while(NA&&(x=NA.next()))onDl(JSON.parse(x))};NA&&NA.warm(used.join(','));window.__dl();
+function fillTr(sel){$('tr').innerHTML='<option value="__new__">+ New repository...</option>'+repos.map(r=>`<option>${r.full_name}</option>`).join('');$('tr').value=sel;cfg()}
+async function trChange(){if($('tr').value!='__new__'){cfg();return}const prev=L.tr||'';const name=(prompt('New repository name:')||'').trim();
+if(!name){$('tr').value=prev;return}const priv=confirm('Make it private? OK = private, Cancel = public');
+try{const r=await gh('/user/repos',{method:'POST',body:JSON.stringify({name,private:priv,auto_init:true,description:'Created with dev'})});repos.unshift(r);fillTr(r.full_name);drawRepos();$('ul').textContent='Created '+r.full_name+' with a README'}catch(e){alert(e.message);$('tr').value=prev}}
 async function del(n){if(!confirm('Delete this repository permanently? This cannot be undone.'))return;
 try{await gh('/repos/'+n,{method:'DELETE'});repos=repos.filter(r=>r.full_name!=n);[...$('tr').options].forEach(o=>{if(o.value==n)o.remove()});drawRepos()}catch(e){alert(e.message+(/403|404/.test(e.message)?' Token needs the delete_repo scope.':''))}}
 async function setTopic(n,on){const s=new Set((await gh(`/repos/${n}/topics`)).names||[]);on?s.add('dev-store'):s.delete('dev-store');
